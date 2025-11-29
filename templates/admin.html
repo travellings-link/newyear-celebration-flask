@@ -1,0 +1,510 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="admin-content">
+    {% if not logged_in %}
+        <!-- 登录表单 -->
+        <div class="admin-login">
+            <h1>管理员登录</h1>
+            {% if error %}
+                <div class="alert alert-error">{{ error }}</div>
+            {% endif %}
+            
+            <form method="POST" action="{{ url_for('admin') }}" class="login-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-group">
+                    <label for="username">用户名</label>
+                    <input type="text" id="username" name="username" required autofocus>
+                </div>
+                
+                <div class="form-group">
+                    <label for="password">密码</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                
+                <button type="submit" name="login" class="btn btn-primary">登录</button>
+            </form>
+        </div>
+    {% else %}
+        <!-- 管理界面 -->
+        <h1>管理后台</h1>
+        <p class="admin-welcome">欢迎，{{ session.get('admin_username') }}！</p>
+        
+        {% if error %}
+            <div class="alert alert-error">{{ error }}</div>
+        {% endif %}
+        
+        {% if success %}
+            <div class="alert alert-success">{{ success }}</div>
+        {% endif %}
+        
+        <!-- 统计信息 -->
+        <div class="admin-stats">
+            <div class="stat-item">
+                <span class="stat-label">待审核</span>
+                <span class="stat-value pending">{{ stats.pending }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">已通过</span>
+                <span class="stat-value approved">{{ stats.approved }}</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">总计</span>
+                <span class="stat-value total">{{ stats.total }}</span>
+            </div>
+        </div>
+        
+        <!-- 筛选器 -->
+        <div class="admin-filters">
+            <a href="{{ url_for('admin', filter='all') }}" class="filter-btn {% if filter_type == 'all' %}active{% endif %}">全部</a>
+            <a href="{{ url_for('admin', filter='pending') }}" class="filter-btn {% if filter_type == 'pending' %}active{% endif %}">待审核</a>
+            <a href="{{ url_for('admin', filter='approved') }}" class="filter-btn {% if filter_type == 'approved' %}active{% endif %}">已通过</a>
+        </div>
+        
+        <!-- 留言列表 -->
+        <div class="admin-messages">
+            {% if not all_messages %}
+                <p class="no-messages">没有找到留言</p>
+            {% else %}
+                {% for msg in all_messages %}
+                    <div class="admin-message-item status-{{ msg.status }}">
+                        <div class="message-header">
+                            <span class="message-nickname">
+                                {% if msg.website %}
+                                    <a href="{{ msg.website }}" target="_blank">
+                                        {{ msg.nickname }}
+                                    </a>
+                                {% else %}
+                                    {{ msg.nickname }}
+                                {% endif %}
+                            </span>
+                            <span class="message-ip">IP: {{ msg.ip_address or 'N/A' }}</span>
+                            <span class="message-status">
+                                {% if msg.status == 0 %}
+                                    <span class="badge badge-pending">待审核</span>
+                                {% elif msg.status == 1 %}
+                                    <span class="badge badge-approved">已通过</span>
+                                {% elif msg.status == 2 %}
+                                    <span class="badge badge-deleted">已删除</span>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="message-content">
+                            {{ msg.content|nl2br }}
+                        </div>
+                        <div class="message-actions">
+                            {% if msg.status == 0 %}
+                                <button class="btn btn-sm btn-success approve-btn" data-id="{{ msg.id }}">通过</button>
+                            {% endif %}
+                            {% if msg.status != 2 %}
+                                <button class="btn btn-sm btn-danger delete-btn" data-id="{{ msg.id }}">删除</button>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        </div>
+
+        <!-- 分页导航 -->
+        {% if pagination and pagination.pages > 1 %}
+        <div class="pagination">
+            {% if pagination.has_prev %}
+                <a href="{{ url_for('admin', filter=filter_type, page=pagination.prev_num) }}" class="pagination-link">« 上一页</a>
+            {% endif %}
+            
+            {% for page_num in pagination.iter_pages() %}
+                {% if page_num %}
+                    {% if page_num != pagination.page %}
+                        <a href="{{ url_for('admin', filter=filter_type, page=page_num) }}" class="pagination-link">{{ page_num }}</a>
+                    {% else %}
+                        <span class="pagination-link pagination-current">{{ page_num }}</span>
+                    {% endif %}
+                {% else %}
+                    <span class="pagination-ellipsis">...</span>
+                {% endif %}
+            {% endfor %}
+            
+            {% if pagination.has_next %}
+                <a href="{{ url_for('admin', filter=filter_type, page=pagination.next_num) }}" class="pagination-link">下一页 »</a>
+            {% endif %}
+        </div>
+        
+        <div class="pagination-info">
+            显示第 {{ (pagination.page - 1) * per_page + 1 }} - 
+            {{ pagination.page * per_page if pagination.page * per_page < pagination.total else pagination.total }} 
+            条，共 {{ pagination.total }} 条留言
+        </div>
+        {% endif %}
+
+        <!-- 管理员账户区 -->
+        <div class="admin-panels">
+            <div class="admin-card">
+                <h2>修改当前账户</h2>
+                <p class="card-tip">填写当前密码后，可单独修改用户名或密码。</p>
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="form-group">
+                        <label>当前密码</label>
+                        <input type="password" name="current_password" required>
+                    </div>
+                    <div class="form-group">
+                        <label>新用户名</label>
+                        <input type="text" name="new_username" placeholder="不修改可留空">
+                    </div>
+                    <div class="form-group">
+                        <label>新密码</label>
+                        <input type="password" name="new_password" placeholder="不修改可留空">
+                    </div>
+                    <div class="form-group">
+                        <label>确认新密码</label>
+                        <input type="password" name="confirm_password" placeholder="与上方保持一致">
+                    </div>
+                    <button type="submit" name="update_account" class="btn btn-primary btn-sm">保存账户信息</button>
+                </form>
+            </div>
+
+            <div class="admin-card">
+                <h2>添加管理员</h2>
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="form-group">
+                        <label>用户名</label>
+                        <input type="text" name="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label>密码</label>
+                        <input type="password" name="password" required>
+                    </div>
+                    <div class="form-group">
+                        <label>确认密码</label>
+                        <input type="password" name="confirm_password" required>
+                    </div>
+                    <button type="submit" name="add_admin" class="btn btn-primary btn-sm">创建管理员</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="admin-card">
+            <h2>管理员列表</h2>
+            {% if not admins %}
+                <p class="no-messages">暂无管理员数据</p>
+            {% else %}
+                <div class="admin-table">
+                    <div class="table-row table-head">
+                        <div>用户名</div>
+                        <div>重置密码</div>
+                    </div>
+                    {% for admin_item in admins %}
+                    <div class="table-row">
+                        <div>
+                            {{ admin_item.username }}
+                            {% if admin_item.id == session.get('admin_id') %}
+                                <span class="tag tag-self">当前</span>
+                            {% endif %}
+                        </div>
+                        <div>
+                            <form method="POST" class="reset-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="admin_id" value="{{ admin_item.id }}">
+                                <input type="password" name="new_password" placeholder="新密码" required>
+                                <input type="password" name="confirm_password" placeholder="确认新密码" required>
+                                <button type="submit" name="reset_admin_password" class="btn btn-sm btn-danger">重置密码</button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- 缓存管理 -->
+        <div class="admin-card">
+            <h2>缓存管理</h2>
+            <p class="card-tip">管理开往成员列表数据的缓存，减少对外部API的请求频率。</p>
+            
+            <div class="cache-info">
+                <p>开往成员列表数据缓存时间：24小时</p>
+                <p>缓存有效期：自动过期清理</p>
+            </div>
+            
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" name="refresh_cache" class="btn btn-primary btn-sm">
+                    清理过期缓存
+                </button>
+            </form>
+        </div>
+
+        <!-- 题目管理 -->
+        <div class="admin-card">
+            <h2>题库管理</h2>
+            <p class="card-tip">题干支持 Markdown 语法，插入图片请使用 <code>![描述](图片URL)</code>。</p>
+            <form method="POST" class="quiz-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <h3>新增题目</h3>
+                <div class="form-group">
+                    <label>题目标题</label>
+                    <input type="text" name="title" required>
+                </div>
+                <div class="form-group">
+                    <label>出题人（可选）</label>
+                    <input type="text" name="author" placeholder="例如：张三">
+                </div>
+                <div class="form-group">
+                    <label>题干</label>
+                    <textarea name="prompt" rows="4" required></textarea>
+                </div>
+                <div class="form-group">
+                    <label>标准答案</label>
+                    <input type="text" name="answer" required>
+                </div>
+                <div class="form-group">
+                    <label>题目分值</label>
+                    <input type="number" name="score" value="5" min="1" max="100" required>
+                    <div class="form-text">分值范围：1-100分</div>
+                </div>
+                <div class="form-group">
+                    <label>成功提示</label>
+                    <textarea name="success_text" rows="3" required></textarea>
+                </div>
+                <button type="submit" name="create_question" class="btn btn-primary">添加题目</button>
+            </form>
+
+            <div class="quiz-list">
+                {% if not quiz_questions %}
+                    <p class="no-messages">暂未添加题目</p>
+                {% else %}
+                    {% for question in quiz_questions %}
+                        <details class="quiz-item {% if question.is_hidden %}quiz-item-hidden{% endif %}">
+                            <summary class="quiz-item-header">
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <strong>{{ question.title }}</strong>
+                                    {% if question.author %}
+                                        <span class="tag">出题人：{{ question.author }}</span>
+                                    {% endif %}
+                                    <span class="tag tag-self">{{ question.score }} pts</span>
+                                    {% if question.is_hidden %}
+                                        <span class="tag tag-hidden">已隐藏</span>
+                                    {% endif %}
+                                </div>
+                            </summary>
+
+                            <form method="POST" class="quiz-edit-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="question_id" value="{{ question.id }}">
+                                <div class="form-group">
+                                    <label>题目标题</label>
+                                    <input type="text" name="title" value="{{ question.title }}" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>出题人（可选）</label>
+                                    <input type="text" name="author" value="{{ question.author }}">
+                                </div>
+                                <div class="form-group">
+                                    <label>题干</label>
+                                    <textarea name="prompt" rows="4" required>{{ question.prompt }}</textarea>
+                                </div>
+                                <div class="form-group">
+                                    <label>答案</label>
+                                    <input type="text" name="answer" value="{{ question.answer }}" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>题目分值</label>
+                                    <input type="number" name="score" value="{{ question.score }}" min="1" max="100" required>
+                                    <div class="form-text">分值范围：1-100分</div>
+                                </div>
+                                <div class="form-group">
+                                    <label>成功文本</label>
+                                    <textarea name="success_text" rows="3" required>{{ question.success_text }}</textarea>
+                                </div>
+                                <div class="quiz-item-actions">
+                                    <button type="submit" name="update_question" class="btn btn-sm btn-primary">保存修改</button>
+                                    <button type="submit" name="toggle_question" class="btn btn-sm btn-success">
+                                        {% if question.is_hidden %}取消隐藏{% else %}隐藏题目{% endif %}
+                                    </button>
+                                    <button type="submit" name="delete_question" class="btn btn-sm btn-danger" onclick="return confirm('确定删除该题目吗？');">删除</button>
+                                </div>
+                            </form>
+                        </details>
+                    {% endfor %}
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+</div>
+
+{% if logged_in %}
+<script nonce="{{ csp_nonce }}">
+    // 管理后台AJAX功能
+    (function() {
+        // CSRF token
+        const csrfToken = "{{ csrf_token() }}";
+        // 显示提示消息
+        function showFlashMessage(message, type) {
+            // 移除现有的提示消息
+            const existingAlerts = document.querySelectorAll('.alert');
+            existingAlerts.forEach(alert => alert.remove());
+            
+            // 创建新的提示消息
+            const alert = document.createElement('div');
+            alert.className = `alert alert-${type}`;
+            alert.textContent = message;
+            
+            // 插入到页面顶部
+            const adminContent = document.querySelector('.admin-content');
+            adminContent.insertBefore(alert, adminContent.firstChild);
+            
+            // 3秒后自动隐藏成功消息
+            if (type === 'success') {
+                setTimeout(() => {
+                    if (alert.parentNode) {
+                        alert.remove();
+                    }
+                }, 3000);
+            }
+        }
+        
+        // 更新统计信息
+        function updateStats() {
+            fetch('{{ url_for("admin") }}', {
+                headers: {'X-Requested-With': 'XMLHttpRequest'}
+            })
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // 更新统计数字
+                const newStats = doc.querySelector('.admin-stats');
+                if (newStats) {
+                    const currentStats = document.querySelector('.admin-stats');
+                    currentStats.innerHTML = newStats.innerHTML;
+                }
+            })
+            .catch(error => console.error('更新统计失败:', error));
+        }
+        
+        // 审核留言
+        function approveMessage(messageId) {
+            const btn = document.querySelector(`.approve-btn[data-id="${messageId}"]`);
+            const originalText = btn.textContent;
+            
+            btn.disabled = true;
+            btn.textContent = '处理中...';
+            
+            const formData = new FormData();
+            formData.append('id', messageId);
+            formData.append('approve', '1');
+            formData.append('csrf_token', csrfToken);
+            
+            fetch('{{ url_for("admin") }}', {
+                method: 'POST',
+                body: formData,
+                headers: {'X-Requested-With': 'XMLHttpRequest'}
+            })
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // 更新留言列表
+                const newMessages = doc.querySelector('.admin-messages');
+                if (newMessages) {
+                    const currentMessages = document.querySelector('.admin-messages');
+                    currentMessages.innerHTML = newMessages.innerHTML;
+                }
+                
+                // 更新统计
+                updateStats();
+                
+                showFlashMessage('留言已通过审核', 'success');
+            })
+            .catch(error => {
+                console.error('审核失败:', error);
+                showFlashMessage('审核失败，请稍后再试', 'error');
+                
+                // 恢复按钮状态
+                btn.disabled = false;
+                btn.textContent = originalText;
+            });
+        }
+        
+        // 删除留言
+        function deleteMessage(messageId) {
+            if (!confirm('确定要删除这条留言吗？')) {
+                return;
+            }
+            
+            const btn = document.querySelector(`.delete-btn[data-id="${messageId}"]`);
+            const originalText = btn.textContent;
+            
+            btn.disabled = true;
+            btn.textContent = '删除中...';
+            
+            const formData = new FormData();
+            formData.append('id', messageId);
+            formData.append('delete', '1');
+            formData.append('csrf_token', csrfToken);
+            
+            fetch('{{ url_for("admin") }}', {
+                method: 'POST',
+                body: formData,
+                headers: {'X-Requested-With': 'XMLHttpRequest'}
+            })
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // 更新留言列表
+                const newMessages = doc.querySelector('.admin-messages');
+                if (newMessages) {
+                    const currentMessages = document.querySelector('.admin-messages');
+                    currentMessages.innerHTML = newMessages.innerHTML;
+                }
+                
+                // 更新统计
+                updateStats();
+                
+                showFlashMessage('留言已删除', 'success');
+                
+                // 重新绑定事件，因为DOM已更新
+                bindAdminEvents();
+            })
+            .catch(error => {
+                console.error('删除失败:', error);
+                showFlashMessage('删除失败，请稍后再试', 'error');
+                
+                // 恢复按钮状态
+                btn.disabled = false;
+                btn.textContent = originalText;
+            });
+        }
+        
+        // 绑定管理员事件
+        function bindAdminEvents() {
+            document.querySelectorAll('.approve-btn').forEach(btn => {
+                btn.onclick = function(e) {
+                    e.preventDefault();
+                    const messageId = this.getAttribute('data-id');
+                    approveMessage(messageId);
+                };
+            });
+            
+            document.querySelectorAll('.delete-btn').forEach(btn => {
+                btn.onclick = function(e) {
+                    e.preventDefault();
+                    const messageId = this.getAttribute('data-id');
+                    deleteMessage(messageId);
+                };
+            });
+        }
+        
+        // 初始绑定事件
+        bindAdminEvents();
+    })();
+</script>
+{% endif %}
+
+{% endblock %}
+

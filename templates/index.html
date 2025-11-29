@@ -1,0 +1,588 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="main-content">
+    <h1>🎊 新年留言板 🎊</h1>
+    <p class="subtitle">分享你的新年祝福，总结过去一年，展望美好未来！</p>
+    
+    {% if error %}
+        <div class="alert alert-error">{{ error }}</div>
+    {% endif %}
+    
+    {% if success %}
+        <div class="alert alert-success">{{ success }}</div>
+    {% endif %}
+    
+    <!-- 留言提交表单 -->
+    <div class="message-form-container">
+        <h2>写下你的新年留言</h2>
+        <form id="messageForm" class="message-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+                <label for="nickname">昵称 <span class="required">*</span></label>
+                <input type="text" id="nickname" name="nickname" required 
+                       maxlength="100" placeholder="请输入你的昵称">
+            </div>
+            
+            <div class="form-group">
+                <label for="website">网址（可选）</label>
+                <div class="website-input-wrapper">
+                    <input type="url" id="website" name="website" 
+                           placeholder="输入网址或搜索开往成员..." autocomplete="off">
+                    <div id="websiteSuggestions" class="website-suggestions"></div>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="content">留言内容 <span class="required">*</span></label>
+                <textarea id="content" name="content" required rows="6" maxlength="2000" 
+                          placeholder="写下你的新年祝福、总结和期许..."></textarea>
+                <div class="char-count"><span id="charCount">0</span> / 2000</div>
+            </div>
+            
+            <button type="submit" name="submit_message" class="btn btn-primary" id="submitBtn">
+                <span class="btn-text">提交留言</span>
+                <span class="btn-loading" style="display: none;">提交中...</span>
+            </button>
+        </form>
+    </div>
+    
+    <!-- 留言列表 -->
+    <div class="messages-container">
+        <h2>留言墙 <span class="message-count">（{% if pagination.total %}{{ pagination.total }}{% else %}{{ messages|length }}{% endif %} 条）</span></h2>
+        
+        {% if not messages %}
+            <div class="no-messages">
+                <p>还没有留言，快来第一个留言吧！</p>
+            </div>
+        {% else %}
+            <div class="messages-list">
+                {% for msg in messages %}
+                    <div class="message-item" data-message-id="{{ msg.id }}" data-message-time="{{ msg.created_at.timestamp() }}">
+                        <div class="message-header">
+                            <span class="message-nickname">
+                                {% if msg.website %}
+                                    <a href="{{ msg.website }}" target="_blank" rel="noopener noreferrer">
+                                        {{ msg.nickname }}
+                                    </a>
+                                {% else %}
+                                    {{ msg.nickname }}
+                                {% endif %}
+                            </span>
+                            <div class="message-time">
+                                {{ msg.created_at|datetime }}
+                                {% if msg.updated_at %}
+                                    <span class="edited-indicator">(已编辑)</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="message-content">
+                            {{ msg.content|nl2br }}
+                        </div>
+                        <div class="message-actions" style="display: none;">
+                            <button class="btn btn-sm btn-primary edit-btn" data-message-id="{{ msg.id }}">编辑</button>
+                            <button class="btn btn-sm btn-danger cancel-edit-btn" data-message-id="{{ msg.id }}">取消</button>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+            
+            <!-- 分页导航 -->
+            {% if pagination and pagination.pages > 1 %}
+            <div class="pagination">
+                {% if pagination.has_prev %}
+                    <a href="{{ url_for('index', page=pagination.prev_num) }}" class="pagination-link">« 上一页</a>
+                {% endif %}
+                
+                {% for page_num in pagination.iter_pages() %}
+                    {% if page_num %}
+                        {% if page_num != pagination.page %}
+                            <a href="{{ url_for('index', page=page_num) }}" class="pagination-link">{{ page_num }}</a>
+                        {% else %}
+                            <span class="pagination-link pagination-current">{{ page_num }}</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="pagination-ellipsis">...</span>
+                    {% endif %}
+                {% endfor %}
+                
+                {% if pagination.has_next %}
+                    <a href="{{ url_for('index', page=pagination.next_num) }}" class="pagination-link">下一页 »</a>
+                {% endif %}
+            </div>
+            
+            <div class="pagination-info">
+                显示第 {{ (pagination.page - 1) * 10 + 1 }} - 
+                {{ pagination.page * 10 if pagination.page * 10 < pagination.total else pagination.total }} 
+                条，共 {{ pagination.total }} 条留言
+            </div>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+    // 字符计数
+    document.getElementById('content').addEventListener('input', function() {
+        document.getElementById('charCount').textContent = this.value.length;
+    });
+    
+    // AJAX表单提交
+    document.getElementById('messageForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const form = this;
+        const submitBtn = document.getElementById('submitBtn');
+        const btnText = submitBtn.querySelector('.btn-text');
+        const btnLoading = submitBtn.querySelector('.btn-loading');
+        
+        // 显示加载状态
+        submitBtn.disabled = true;
+        btnText.style.display = 'none';
+        btnLoading.style.display = 'inline';
+        
+        // 收集表单数据
+        const formData = new FormData(form);
+        
+        // 发送AJAX请求
+        fetch('{{ url_for("submit_message") }}', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                // 清空表单
+                form.reset();
+                document.getElementById('charCount').textContent = '0';
+                
+                // 显示成功消息
+                showFlashMessage(data.message, 'success');
+                
+                // 延迟刷新页面以显示新留言
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1500);
+            } else {
+                // 显示错误消息
+                showFlashMessage(data.message, 'error');
+            }
+        })
+        .catch(error => {
+            console.error('提交失败:', error);
+            showFlashMessage('提交失败，请稍后再试。', 'error');
+        })
+        .finally(() => {
+            // 恢复按钮状态
+            submitBtn.disabled = false;
+            btnText.style.display = 'inline';
+            btnLoading.style.display = 'none';
+        });
+    });
+    
+    // 显示提示消息
+    function showFlashMessage(message, type) {
+        // 移除现有的提示消息
+        const existingAlerts = document.querySelectorAll('.alert');
+        existingAlerts.forEach(alert => alert.remove());
+        
+        // 创建新的提示消息
+        const alert = document.createElement('div');
+        alert.className = `alert alert-${type}`;
+        alert.textContent = message;
+        
+        // 插入到表单前面
+        const formContainer = document.querySelector('.message-form-container');
+        formContainer.insertBefore(alert, formContainer.firstChild);
+        
+        // 3秒后自动隐藏成功消息
+        if (type === 'success') {
+            setTimeout(() => {
+                if (alert.parentNode) {
+                    alert.remove();
+                }
+            }, 3000);
+        }
+    }
+    
+    // 网址自动补全功能
+    (function() {
+        const websiteInput = document.getElementById('website');
+        const suggestionsDiv = document.getElementById('websiteSuggestions');
+        let allSites = [];
+        let currentSuggestions = [];
+        let selectedIndex = -1;
+        
+        // 加载开往成员网址数据
+        async function loadSites() {
+            try {
+                const response = await fetch('{{ url_for("travellings_proxy") }}');
+                const data = await response.json();
+                allSites = data.data || [];
+            } catch (error) {
+                console.error('加载网址数据失败:', error);
+            }
+        }
+        
+        // 过滤匹配的网址
+        function filterSites(query) {
+            if (!query || query.length < 1) return [];
+            const lowerQuery = query.toLowerCase();
+            return allSites.filter(site => {
+                const name = (site.name || '').toLowerCase();
+                const url = (site.url || '').toLowerCase();
+                return name.includes(lowerQuery) || url.includes(lowerQuery);
+            }).slice(0, 8); // 最多显示8个建议
+        }
+        
+        // 显示建议
+        function showSuggestions(suggestions) {
+            currentSuggestions = suggestions;
+            selectedIndex = -1;
+            
+            if (suggestions.length === 0) {
+                suggestionsDiv.style.display = 'none';
+                return;
+            }
+            
+            // 清空现有内容
+            suggestionsDiv.innerHTML = '';
+            
+            suggestions.forEach((site, index) => {
+                const name = site.name || '';
+                const url = site.url || '';
+                
+                // 使用DOM API创建元素，避免XSS
+                const item = document.createElement('div');
+                item.className = 'suggestion-item';
+                item.setAttribute('data-index', index);
+                item.setAttribute('data-url', url);
+                
+                const nameDiv = document.createElement('div');
+                nameDiv.className = 'suggestion-name';
+                nameDiv.textContent = name;
+                
+                const urlDiv = document.createElement('div');
+                urlDiv.className = 'suggestion-url';
+                urlDiv.textContent = url;
+                
+                item.appendChild(nameDiv);
+                item.appendChild(urlDiv);
+                suggestionsDiv.appendChild(item);
+            });
+            
+            suggestionsDiv.style.display = 'block';
+            
+            // 绑定点击事件
+            suggestionsDiv.querySelectorAll('.suggestion-item').forEach(item => {
+                item.addEventListener('click', function() {
+                    const url = this.getAttribute('data-url');
+                    websiteInput.value = url;
+                    suggestionsDiv.style.display = 'none';
+                    websiteInput.focus();
+                });
+                
+                item.addEventListener('mouseenter', function() {
+                    suggestionsDiv.querySelectorAll('.suggestion-item').forEach(i => i.classList.remove('selected'));
+                    this.classList.add('selected');
+                    selectedIndex = parseInt(this.getAttribute('data-index'));
+                });
+            });
+        }
+        
+        // 处理输入
+        websiteInput.addEventListener('input', function() {
+            const query = this.value.trim();
+            if (query.length === 0) {
+                suggestionsDiv.style.display = 'none';
+                return;
+            }
+            
+            const suggestions = filterSites(query);
+            showSuggestions(suggestions);
+        });
+        
+        // 键盘导航
+        websiteInput.addEventListener('keydown', function(e) {
+            if (suggestionsDiv.style.display === 'none') return;
+            
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                selectedIndex = Math.min(selectedIndex + 1, currentSuggestions.length - 1);
+                updateSelection();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                selectedIndex = Math.max(selectedIndex - 1, -1);
+                updateSelection();
+            } else if (e.key === 'Enter' && selectedIndex >= 0) {
+                e.preventDefault();
+                const selected = currentSuggestions[selectedIndex];
+                websiteInput.value = selected.url;
+                suggestionsDiv.style.display = 'none';
+            } else if (e.key === 'Escape') {
+                suggestionsDiv.style.display = 'none';
+            }
+        });
+        
+        function updateSelection() {
+            const items = suggestionsDiv.querySelectorAll('.suggestion-item');
+            items.forEach((item, index) => {
+                if (index === selectedIndex) {
+                    item.classList.add('selected');
+                } else {
+                    item.classList.remove('selected');
+                }
+            });
+        }
+        
+        // 点击外部关闭建议
+        document.addEventListener('click', function(e) {
+            if (!websiteInput.contains(e.target) && !suggestionsDiv.contains(e.target)) {
+                suggestionsDiv.style.display = 'none';
+            }
+        });
+        
+        // 初始化加载数据
+        loadSites();
+    })();
+    
+    // 留言编辑功能
+    (function() {
+        let currentEditingMessageId = null;
+        let originalContent = '';
+        let editTimer = null;
+        
+        // 检查留言是否可编辑（10分钟内）
+        function isMessageEditable(messageTime) {
+            const now = Math.floor(Date.now() / 1000);
+            const timeDiff = now - messageTime;
+            return timeDiff <= 600; // 10分钟
+        }
+        
+        // 初始化编辑功能
+        function initEditFeature() {
+            const messageItems = document.querySelectorAll('.message-item');
+            
+            messageItems.forEach(item => {
+                const messageId = item.getAttribute('data-message-id');
+                const messageTime = parseFloat(item.getAttribute('data-message-time'));
+                
+                if (messageId && isMessageEditable(messageTime)) {
+                    const actionsDiv = item.querySelector('.message-actions');
+                    if (actionsDiv) {
+                        actionsDiv.style.display = 'flex';
+                        actionsDiv.style.justifyContent = 'flex-end';
+                        actionsDiv.style.marginTop = '1rem';
+                        actionsDiv.style.gap = '0.5rem';
+                    }
+                }
+            });
+        }
+        
+        // 开始编辑留言
+        function startEditMessage(messageId) {
+            const messageItem = document.querySelector(`.message-item[data-message-id="${messageId}"]`);
+            if (!messageItem) return;
+            
+            const contentDiv = messageItem.querySelector('.message-content');
+            const originalText = contentDiv.textContent.replace(/\s+/g, ' ').trim();
+            
+            // 创建编辑表单
+            const editForm = document.createElement('div');
+            editForm.className = 'message-edit-form';
+            editForm.innerHTML = `
+                <div class="edit-timer" id="edit-timer-${messageId}">
+                    编辑时限：10分钟
+                </div>
+                <textarea class="edit-textarea" id="edit-textarea-${messageId}" rows="6" maxlength="2000">${originalText}</textarea>
+                <div class="char-count">
+                    <span class="edit-char-count">${originalText.length}</span> / 2000
+                </div>
+                <div class="message-edit-actions">
+                    <button class="btn btn-sm btn-primary save-edit-btn" data-message-id="${messageId}">保存</button>
+                    <button class="btn btn-sm btn-danger cancel-edit-btn" data-message-id="${messageId}">取消</button>
+                </div>
+            `;
+            
+            // 隐藏原内容，显示编辑表单
+            contentDiv.style.display = 'none';
+            messageItem.appendChild(editForm);
+            
+            // 聚焦到编辑框
+            const textarea = document.getElementById(`edit-textarea-${messageId}`);
+            textarea.focus();
+            textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+            
+            // 绑定事件
+            textarea.addEventListener('input', function() {
+                const charCount = document.querySelector(`#edit-timer-${messageId}`).parentElement.querySelector('.edit-char-count');
+                charCount.textContent = this.value.length;
+            });
+            
+            // 启动倒计时
+            startEditTimer(messageId, messageTime);
+            
+            currentEditingMessageId = messageId;
+            originalContent = originalText;
+        }
+        
+        // 编辑倒计时
+        function startEditTimer(messageId, messageTime) {
+            let secondsLeft = 600 - Math.floor((Date.now() / 1000 - messageTime));
+            
+            function updateTimer() {
+                const timerElement = document.getElementById(`edit-timer-${messageId}`);
+                if (!timerElement) return;
+                
+                const minutes = Math.floor(secondsLeft / 60);
+                const seconds = secondsLeft % 60;
+                timerElement.textContent = `编辑时限：${minutes}:${seconds.toString().padStart(2, '0')}`;
+                
+                if (secondsLeft <= 60) {
+                    timerElement.style.color = 'var(--error-color)';
+                    timerElement.style.fontWeight = 'bold';
+                }
+                
+                if (secondsLeft <= 0) {
+                    cancelEdit(messageId);
+                    showFlashMessage('编辑时间已过期', 'error');
+                    return;
+                }
+                
+                secondsLeft--;
+                editTimer = setTimeout(updateTimer, 1000);
+            }
+            
+            if (editTimer) clearTimeout(editTimer);
+            updateTimer();
+        }
+        
+        // 保存编辑
+        function saveEdit(messageId) {
+            const textarea = document.getElementById(`edit-textarea-${messageId}`);
+            if (!textarea) return;
+            
+            const newContent = textarea.value.trim();
+            
+            // 验证内容
+            if (!newContent) {
+                showFlashMessage('内容不能为空', 'error');
+                return;
+            }
+            
+            if (newContent.length < 5) {
+                showFlashMessage('内容过短，至少需要5个字符', 'error');
+                return;
+            }
+            
+            if (newContent === originalContent) {
+                showFlashMessage('内容没有变化', 'error');
+                return;
+            }
+            
+            // 显示加载状态
+            const saveBtn = document.querySelector(`.save-edit-btn[data-message-id="${messageId}"]`);
+            const originalText = saveBtn.textContent;
+            saveBtn.disabled = true;
+            saveBtn.textContent = '保存中...';
+            
+            // 发送编辑请求
+            const formData = new FormData();
+            formData.append('message_id', messageId);
+            formData.append('content', newContent);
+            
+            fetch('{{ url_for("edit_message") }}', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // 更新显示的内容
+                    const contentDiv = document.querySelector(`.message-item[data-message-id="${messageId}"] .message-content`);
+                    contentDiv.innerHTML = data.new_content.replace(/\n/g, '<br>');
+                    
+                    // 添加编辑标记
+                    const timeDiv = document.querySelector(`.message-item[data-message-id="${messageId}"] .message-time`);
+                    if (!timeDiv.querySelector('.edited-indicator')) {
+                        const editedIndicator = document.createElement('span');
+                        editedIndicator.className = 'edited-indicator';
+                        editedIndicator.textContent = '(已编辑)';
+                        editedIndicator.style.color = 'var(--warning-color)';
+                        editedIndicator.style.marginLeft = '0.5rem';
+                        timeDiv.appendChild(editedIndicator);
+                    }
+                    
+                    // 清理编辑界面
+                    cleanupEdit(messageId);
+                    
+                    showFlashMessage(data.message, 'success');
+                } else {
+                    showFlashMessage(data.message, 'error');
+                }
+            })
+            .catch(error => {
+                console.error('编辑失败:', error);
+                showFlashMessage('编辑失败，请稍后再试', 'error');
+            })
+            .finally(() => {
+                // 恢复按钮状态
+                saveBtn.disabled = false;
+                saveBtn.textContent = originalText;
+            });
+        }
+        
+        // 取消编辑
+        function cancelEdit(messageId) {
+            const messageItem = document.querySelector(`.message-item[data-message-id="${messageId}"]`);
+            const contentDiv = messageItem.querySelector('.message-content');
+            const editForm = messageItem.querySelector('.message-edit-form');
+            const actionsDiv = messageItem.querySelector('.message-actions');
+            
+            if (editForm) editForm.remove();
+            if (contentDiv) contentDiv.style.display = 'block';
+            if (actionsDiv) {
+                const editBtn = actionsDiv.querySelector('.edit-btn');
+                const cancelBtn = actionsDiv.querySelector('.cancel-edit-btn');
+                if (editBtn) editBtn.style.display = 'inline-block';
+                if (cancelBtn) cancelBtn.style.display = 'inline-block';
+            }
+            
+            if (editTimer) {
+                clearTimeout(editTimer);
+                editTimer = null;
+            }
+            
+            currentEditingMessageId = null;
+        }
+        
+        // 清理编辑界面
+        function cleanupEdit(messageId) {
+            cancelEdit(messageId);
+            // 隐藏编辑按钮
+            const editBtn = document.querySelector(`.edit-btn[data-message-id="${messageId}"]`);
+            if (editBtn) editBtn.style.display = 'none';
+        }
+        
+        // 事件绑定
+        document.addEventListener('click', function(e) {
+            if (e.target.classList.contains('edit-btn')) {
+                const messageId = e.target.getAttribute('data-message-id');
+                startEditMessage(messageId);
+            } else if (e.target.classList.contains('save-edit-btn')) {
+                const messageId = e.target.getAttribute('data-message-id');
+                saveEdit(messageId);
+            } else if (e.target.classList.contains('cancel-edit-btn')) {
+                const messageId = e.target.getAttribute('data-message-id');
+                cancelEdit(messageId);
+            }
+        });
+        
+        // 页面加载时初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            initEditFeature();
+        });
+    })();
+</script>
+{% endblock %}
+

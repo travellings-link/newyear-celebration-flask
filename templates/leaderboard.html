@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="leaderboard-page">
+    <div class="leaderboard-header">
+        <h1 class="leaderboard-title">🏆 排行榜</h1>
+        <p class="leaderboard-subtitle">展示答题高手们的积分排名</p>
+    </div>
+
+    <div class="leaderboard-stats">
+        <div class="stat-card">
+            <div class="stat-number">{{ total_users }}</div>
+            <div class="stat-label">总用户数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ total_score }}</div>
+            <div class="stat-label">总积分</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ average_score }}</div>
+            <div class="stat-label">平均积分</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-number">{{ top_score }}</div>
+            <div class="stat-label">最高积分</div>
+        </div>
+    </div>
+
+    <div class="leaderboard-table">
+        {% if not users %}
+            <div class="no-leaderboard">
+                <i class="fas fa-trophy" style="font-size: 3rem; color: #ccc; margin-bottom: 1rem;"></i>
+                <p>暂无用户数据</p>
+                <p><a href="{{ url_for('register') }}">立即注册</a> 参与答题竞争！</p>
+            </div>
+        {% else %}
+            <div class="leaderboard-list">
+                {% for user in users %}
+                    <div class="leaderboard-item">
+                        <div class="rank-badge rank-{{ loop.index }}">
+                            {% if loop.index == 1 %}🥇
+                            {% elif loop.index == 2 %}🥈
+                            {% elif loop.index == 3 %}🥉
+                            {% else %}{{ loop.index }}
+                            {% endif %}
+                        </div>
+                        
+                        <img src="{{ user.get_cravatar_url(48) }}" alt="{{ user.username }}" class="user-avatar">
+                        
+                        <div class="user-info">
+                            <div class="user-name">{{ user.username }}</div>
+                            <div class="user-email">{{ user.email }}</div>
+                        </div>
+                        
+                        <div class="user-score">
+                            <div class="score-number">{{ user.total_score }}</div>
+                            <div class="score-label">积分</div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+
+    {% if pagination %}
+    <div class="pagination" style="margin-top: 2rem; text-align: center;">
+        {% if pagination.has_prev %}
+            <a href="{{ url_for('leaderboard', page=pagination.prev_num) }}" class="btn btn-outline-secondary btn-sm">« 上一页</a>
+        {% endif %}
+        
+        <span style="margin: 0 1rem;">
+            第 {{ pagination.page }} 页，共 {{ pagination.pages }} 页
+        </span>
+        
+        {% if pagination.has_next %}
+            <a href="{{ url_for('leaderboard', page=pagination.next_num) }}" class="btn btn-outline-secondary btn-sm">下一页 »</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+
+<style>
+/* 奖牌颜色 */
+.rank-1 { color: #ffd700; }
+.rank-2 { color: #c0c0c0; }
+.rank-3 { color: #cd7f32; }
+</style>
+{% endblock %}

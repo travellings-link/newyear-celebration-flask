@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="text-center">密码登录</h3>
+                </div>
+                <div class="card-body">
+                    {% if error %}
+                    <div class="alert alert-error">{{ error }}</div>
+                    {% endif %}
+                    {% if success %}
+                    <div class="alert alert-success">{{ success }}</div>
+                    {% endif %}
+                    
+                    <!-- 密码登录表单 -->
+                    <form method="POST" id="passwordForm">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="login_type" value="password">
+                        
+                        <div class="form-group">
+                            <label for="password_identifier">用户名或邮箱</label>
+                            <input type="text" id="password_identifier" 
+                                   name="identifier" value="{{ form_data.get('identifier', '') }}" required>
+                            <div class="form-text">可以使用用户名或邮箱登录</div>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="password_input">密码</label>
+                            <input type="password" id="password_input" 
+                                   name="password" value="{{ form_data.get('password', '') }}" required>
+                        </div>
+                        
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary">登录</button>
+                        </div>
+                    </form>
+                    
+                    <hr>
+                    
+                    <!-- 验证码登录表单 -->
+                    <h4 class="text-center mb-3">验证码登录</h4>
+                    <form method="POST" id="codeForm">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="login_type" value="code">
+                        
+                        <div class="form-group">
+                            <label for="code_email">邮箱地址</label>
+                            <input type="email" id="code_email" 
+                                   name="email" value="{{ form_data.get('email', '') }}" required>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="login_verification_code">邮箱验证码</label>
+                            <div class="input-group">
+                                <input type="text" id="login_verification_code" 
+                                       name="verification_code" value="{{ form_data.get('verification_code', '') }}" 
+                                       required pattern="[0-9]{6}" maxlength="6" placeholder="6位数字验证码">
+                                <button class="btn btn-outline-secondary" type="button" id="sendLoginCodeBtn">
+                                    发送验证码
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary">登录</button>
+                        </div>
+                    </form>
+                    
+                    <div class="form-links text-center mt-4">
+                        <div class="mb-2">
+                            还没有账号？<a href="{{ url_for('register') }}">立即注册</a>
+                        </div>
+                        <div>
+                            <a href="{{ url_for('puzzle') }}">返回答题页面</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+    const sendLoginCodeBtn = document.getElementById('sendLoginCodeBtn');
+    const codeEmailInput = document.getElementById('code_email');
+    let loginCountdown = 0;
+    
+    // CSRF token
+    const csrfToken = "{{ csrf_token() }}";
+    
+    sendLoginCodeBtn.addEventListener('click', function() {
+        const email = codeEmailInput.value.trim();
+        
+        if (!email) {
+            alert('请先输入邮箱地址');
+            return;
+        }
+        
+        if (!email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
+            alert('邮箱格式不正确');
+            return;
+        }
+        
+        if (loginCountdown > 0) {
+            return;
+        }
+        
+        // 发送登录验证码
+        fetch('/api/send_verification_code', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: `email=${encodeURIComponent(email)}&purpose=login&csrf_token=${csrfToken}`
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert('验证码已发送到您的邮箱，请查收');
+                loginCountdown = 60;
+                updateLoginCountdown();
+            } else {
+                alert(data.message || '发送失败，请稍后重试');
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('发送失败，请稍后重试');
+        });
+    });
+    
+    function updateLoginCountdown() {
+        if (loginCountdown > 0) {
+            sendLoginCodeBtn.textContent = `${loginCountdown}秒后重试`;
+            sendLoginCodeBtn.disabled = true;
+            loginCountdown--;
+            setTimeout(updateLoginCountdown, 1000);
+        } else {
+            sendLoginCodeBtn.textContent = '发送验证码';
+            sendLoginCodeBtn.disabled = false;
+        }
+    }
+});
+</script>
+{% endblock %}

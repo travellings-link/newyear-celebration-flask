@@ -1,0 +1,28 @@
+{
+  "site_name": "新年庆祝网站",
+  "menu_items": [
+    {
+      "name": "留言板",
+      "url": "/",
+      "type": "route"
+    },
+    {
+      "name": "解谜答题",
+      "url": "/puzzle",
+      "type": "route"
+    },
+    {
+      "name": "排行榜",
+      "url": "/leaderboard",
+      "type": "route"
+    },
+    {
+      "name": "🎆 放烟花",
+      "url": "#",
+      "type": "button",
+      "class": "fireworks-btn"
+    }
+  ],
+  "footer_text": "祝大家新年快乐！"
+}
+

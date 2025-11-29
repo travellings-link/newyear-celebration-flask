@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<script nonce="{{ csp_nonce }}">
+document.addEventListener('DOMContentLoaded', function() {
+    // 更新用户积分显示的函数
+    function updateUserScore(newScore) {
+        // 更新用户名片中的积分
+        const scoreElement = document.querySelector('.user-card-score');
+        if (scoreElement) {
+            scoreElement.textContent = newScore + ' pts';
+        }
+        
+        // 更新顶部导航栏的积分
+        const navScoreElement = document.querySelector('.navbar .nav-menu span[style*="color: #666"]');
+        if (navScoreElement && navScoreElement.textContent.includes('pts')) {
+            const username = navScoreElement.textContent.split(' (')[0].replace('欢迎, ', '');
+            navScoreElement.textContent = `欢迎, ${username} (${newScore}pts)`;
+        }
+    }
+    // 默认关闭所有题目，除非有答题结果
+    const quizCards = document.querySelectorAll('.quiz-card');
+    quizCards.forEach(card => {
+        const feedback = card.querySelector('.quiz-feedback');
+        // 如果没有反馈结果，则默认关闭
+        if (!feedback) {
+            card.removeAttribute('open');
+        }
+    });
+    
+    // 为所有答题表单添加AJAX提交
+    const quizForms = document.querySelectorAll('.quiz-answer-form');
+    quizForms.forEach(form => {
+        form.addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            const formId = this.id;
+            const questionId = formId.replace('quizForm', '');
+            const submitBtn = this.querySelector('button[type="submit"]');
+            const btnText = submitBtn.querySelector('.btn-text');
+            const btnLoading = submitBtn.querySelector('.btn-loading');
+            const feedbackDiv = document.getElementById('feedback' + questionId);
+            
+            // 显示加载状态
+            submitBtn.disabled = true;
+            btnText.style.display = 'none';
+            btnLoading.style.display = 'inline';
+            
+            // 清除之前的反馈
+            feedbackDiv.innerHTML = '';
+            
+            // 收集表单数据
+            const formData = new FormData(this);
+            
+            // 发送AJAX请求
+            fetch('{{ url_for("submit_answer") }}', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    // 显示答题结果
+                    const feedbackHtml = `<div class="quiz-feedback quiz-feedback-${data.status}">${data.message}</div>`;
+                    feedbackDiv.innerHTML = feedbackHtml;
+                    
+                    // 如果答对了，展开题目卡片以显示成功信息
+                    if (data.status === 'success') {
+                        const card = form.closest('.quiz-card');
+                        card.setAttribute('open', '');
+                        
+                        // 更新页面上的积分显示
+                        if (data.score !== undefined) {
+                            updateUserScore(data.score);
+                        }
+                    }
+                    
+                    // 清空答案输入框（可选）
+                    this.querySelector('input[name="answer"]').value = '';
+                } else {
+                    // 显示错误消息
+                    const feedbackHtml = `<div class="quiz-feedback quiz-feedback-error">${data.message}</div>`;
+                    feedbackDiv.innerHTML = feedbackHtml;
+                    
+                    // 展开题目卡片以显示错误信息
+                    const card = form.closest('.quiz-card');
+                    card.setAttribute('open', '');
+                }
+            })
+            .catch(error => {
+                console.error('提交失败:', error);
+                const feedbackHtml = `<div class="quiz-feedback quiz-feedback-error">提交失败，请稍后再试。</div>`;
+                feedbackDiv.innerHTML = feedbackHtml;
+                
+                // 展开题目卡片以显示错误信息
+                const card = form.closest('.quiz-card');
+                card.setAttribute('open', '');
+            })
+            .finally(() => {
+                // 恢复按钮状态
+                submitBtn.disabled = false;
+                btnText.style.display = 'inline';
+                btnLoading.style.display = 'none';
+            });
+        });
+    });
+});
+</script>
+<div class="main-content quiz-page">
+    <h1>答题闯关</h1>
+    <p class="subtitle">做出哪道答哪道。</p>
+    
+    {% if current_user %}
+    <div class="user-card mb-4">
+        <div class="user-card-avatar">
+            <img src="{{ current_user.get_cravatar_url(64) }}" alt="{{ current_user.username }}" class="user-avatar-img">
+        </div>
+        <div class="user-card-info">
+            <div class="user-card-name">{{ current_user.username }}</div>
+            <div class="user-card-score">{{ current_user.total_score }} pts</div>
+            <a href="{{ url_for('logout') }}" class="user-card-logout">退出登录</a>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-info mb-4">
+        <i class="fas fa-info-circle"></i> 
+        <a href="{{ url_for('user_login') }}" class="alert-link">登录</a>后答题可获得积分，参与排行榜竞争！
+        还没有账号？<a href="{{ url_for('register') }}" class="alert-link">立即注册</a>
+    </div>
+    {% endif %}
+
+    {% if not questions %}
+        <div class="no-messages">维护组尚未添加题目，敬请期待。</div>
+    {% else %}
+        <div class="quiz-grid">
+            {% for question in questions %}
+                {% set result = feedback.get(question.id) %}
+                <details class="quiz-card" {% if not result %}closed{% endif %}>
+                    <summary class="quiz-card-header">
+                        <div class="quiz-header-content">
+                            <span class="quiz-card-title">第 {{ loop.index }} 题：{{ question.title }}</span>
+                            {% if question.author %}
+                            <span class="quiz-card-author">出题人：{{ question.author }}</span>
+                            {% endif %}
+                        </div>
+                        <div class="quiz-header-right">
+                            <span class="quiz-score-badge">{{ question.score }} pts</span>
+                            <div class="quiz-toggle-icon">▼</div>
+                        </div>
+                    </summary>
+                    <div class="quiz-card-body">
+                        <div class="quiz-prompt">
+                            {{ question.prompt|markdown }}
+                        </div>
+                        <form method="POST" class="quiz-answer-form" id="quizForm{{ question.id }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="question_id" value="{{ question.id }}">
+                            <div class="form-group">
+                                <label>你的答案</label>
+                                <input type="text" name="answer" value="{{ answers.get(question.id, '') }}" required placeholder="按题干要求输入答案">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm" data-question-id="{{ question.id }}">
+                                <span class="btn-text">提交第 {{ loop.index }} 题</span>
+                                <span class="btn-loading" style="display: none;">提交中...</span>
+                            </button>
+                        </form>
+                        <div id="feedback{{ question.id }}">
+                            {% if result %}
+                                <div class="quiz-feedback {% if result.status == 'success' %}quiz-feedback-success{% else %}quiz-feedback-error{% endif %}">
+                                    {{ result.message }}
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </details>
+            {% endfor %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
